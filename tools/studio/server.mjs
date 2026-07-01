@@ -5,7 +5,9 @@
 //
 //   node tools/studio/server.mjs --root . [--port 4319] [--host 127.0.0.1]
 
+import { readFileSync } from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { rootEgressPolicy } from "../core/egress.mjs";
 import { FrontmatterSerializeError } from "../core/frontmatter.mjs";
@@ -360,6 +362,27 @@ function broadcast(clients, data) {
   }
 }
 
+// Load a `.env` file from `dir` into `env` without overwriting existing values.
+// Supports KEY=VALUE lines; ignores blank lines and # comments. No dependency on dotenv.
+function loadDotEnv(dir, env = process.env) {
+  const file = path.join(dir, ".env");
+  let content;
+  try {
+    content = readFileSync(file, "utf8");
+  } catch {
+    return; // no .env — that's fine
+  }
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+    if (key && !(key in env)) env[key] = val;
+  }
+}
+
 // Sanctioned launch path: refuse non-loopback exposure, resolve the context (workspace detection),
 // THEN bind. Importers should use this rather than `createStudioServer(...).listen(host)` directly,
 // so the exposure guard is never bypassed. Rejects (rather than printing/exiting) so callers stay
@@ -370,6 +393,9 @@ export async function startStudioServer(root, { host = "127.0.0.1", port = DEFAU
   // Two stderr stage lines so a slow launch (workspace detection, then the bind) is not a silent wait.
   if (typeof root === "string") reportProgress("resolving context")(1, 1, root);
   const context = typeof root === "string" ? await resolveStudioContext(root) : root;
+  // Priority: process.env > workspace .env > home .env
+  loadDotEnv(context.settingsDir, env);
+  loadDotEnv(os.homedir(), env);
   const server = createStudioServer(context, { watch });
   reportProgress("binding")(1, 1, `${host}:${port}`);
   return new Promise((resolve, reject) => {
