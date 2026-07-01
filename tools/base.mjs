@@ -532,6 +532,7 @@ async function runDocsSite(rootDir, script, modelDir, { siteOut = "" } = /** @ty
     const child = spawn("npm", ["--prefix", siteDir, "run", script], {
       cwd: rootDir,
       stdio: "inherit",
+      shell: process.platform === "win32",
       env: {
         ...process.env,
         ASTRO_TELEMETRY_DISABLED: "1",
